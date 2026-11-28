@@ -290,7 +290,8 @@ static int init_port(uint8_t port_index, uint32_t port_map)
     sectors48 &= 0x0000FFFFFFFFFFFFull;
 
     ports[port_index].lba48 =
-        (identify[167] & 0xC4u) == 0x44u;
+        (identify[167] & 0xC0u) == 0x40u &&
+        (identify[166] & 0x04u) != 0;
     sectors = ports[port_index].lba48 ?
         sectors48 : 0;
 

@@ -1387,7 +1387,7 @@ static int bot_command(
     if (load_le32(csw) != USB_BOT_CSW_SIGNATURE ||
         load_le32(csw + 4) != tag ||
         csw[12] != 0 ||
-        load_le32(csw + 8) > data_length)
+        load_le32(csw + 8) != 0)
         return 0;
 
     return 1;

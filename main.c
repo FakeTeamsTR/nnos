@@ -5,6 +5,9 @@
 #include "mbr.h"
 #include "vfs.h"
 #include "fat12.h"
+#include "cpu.h"
+#include "paging.h"
+#include "nna.h"
 
 extern void print(const char* str);
 extern char input_api(void);
@@ -1462,6 +1465,28 @@ static void command_cat(const char* args)
         print_char((char)buffer[i]);
 }
 
+static void command_run(const char* args)
+{
+    char name[INPUT_SIZE];
+    char path[INPUT_SIZE];
+
+    if (!vfs_is_mounted())
+    {
+        print("\nNo FAT filesystem is mounted.");
+        return;
+    }
+
+    if (!parse_token(&args, name, sizeof(name)) ||
+        !no_more_arguments(args) ||
+        !resolve_shell_path(name, path, sizeof(path)))
+    {
+        print("\nUsage: run FILE.NNA");
+        return;
+    }
+
+    nna_run_file(path);
+}
+
 static void command_write_file(const char* args)
 {
     char name[INPUT_SIZE];
@@ -1715,6 +1740,7 @@ static void command_help(void)
     print("\ncd [DIR] / ls [DIR] / dir [DIR]");
     print("\nmkdir DIR / rmdir DIR");
     print("\ncat FILE / write FILE TEXT / edit FILE TEXT / rm FILE");
+    print("\nrun FILE.NNA");
     print("\nFAT12/16/32 volumes; filenames use FAT 8.3 format.");
     print("\nDisk changes require CONFIRM.");
     print("\ndiskzero DRIVE CONFIRM erases the entire disk.");
@@ -1742,7 +1768,7 @@ static void execute_command(char* input, int length)
     }
     else if (strings_equal(input, "ver"))
     {
-        print("\nnnos Kernel v0.0.3");
+        print("\nnnos Kernel v0.0.4");
     }
     else if (strings_equal(input, "help"))
     {
@@ -1841,6 +1867,10 @@ static void execute_command(char* input, int length)
     {
         command_cat(input + 3);
     }
+    else if (starts_command(input, "run"))
+    {
+        command_run(input + 3);
+    }
     else if (starts_command(input, "write"))
     {
         command_write_file(input + 5);
@@ -1880,12 +1910,17 @@ void init_c(void)
     char input[INPUT_SIZE];
     int length = 0;
 
+    cpu_initialize();
+    if (!paging_initialize())
+    {
+        print("Paging initialization failed; applications are unavailable.\n");
+    }
     input[0] = '\0';
 
     disable_cursor();
     cls();
 
-    print("nnos Kernel v0.0.3\n");
+    print("nnos Kernel v0.0.4\n");
     current_directory[0] = '\0';
     print("nnos:/> ");
 

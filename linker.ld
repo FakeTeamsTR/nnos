@@ -3,21 +3,31 @@ ENTRY(start)
 SECTIONS
 {
 	. = 0x1000;
+	kernel_start = .;
 	
 	.text :
 	{
 		KEEP(*(.multiboot))
-		*(.text)
+		*(.text*)
+	}
+
+	.rodata :
+	{
+		*(.rodata*)
 	}
 	
 	.data :
 	{
-		*(.data)
+		*(.data*)
 	}
 	
+	. = ALIGN(4096);
 	.bss :
 	{
-		*(.bss)
+		*(.bss*)
 		*(COMMON)
 	}
+
+	. = ALIGN(4096);
+	kernel_end = .;
 }

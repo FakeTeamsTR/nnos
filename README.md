@@ -5,10 +5,12 @@ A small x86 operating system written in C and Assembly.
 ## Features
 
 - VGA text mode output
-- PS/2 and UHCI/OHCI/EHCI/xHCI HID boot-keyboard input
+- PS/2 keyboard input and USB boot-keyboard input through UHCI, OHCI, EHCI,
+  and xHCI
 - UHCI and OHCI USB mass-storage devices using Bulk-Only Transport
-- OHCI, EHCI, and xHCI USB HID boot-keyboard support
 - Basic shell
+- i386 Ring 3 native applications with supervisor/user paging
+- NNA v1 executables and `int 0x80` write/exit system calls
 - Legacy ATA PIO and AHCI SATA disk access
 - ATA/AHCI LBA48 sector commands
 - MBR partition table inspection and editing
@@ -18,9 +20,11 @@ A small x86 operating system written in C and Assembly.
 ### Requirements
 
 * GCC
+* G++
 * NASM
 * GNU Make
 * GNU Binutils (`ld`)
+* Python 3 (NNA packaging)
 * GRUB (`grub-mkrescue`)
 * Xorriso
 
@@ -44,6 +48,18 @@ This generates:
 * `kernel.bin` — the nnos kernel
 * `nnos.iso` — bootable ISO image
 
+Build the C, C++, and NASM sample applications separately:
+
+```bash
+make apps
+```
+
+`make apps` is a separate target and is not required by `make iso`. It creates
+the application object files, ELF files, and packaged NNA files under
+`build/apps/`, including `hello.nna`, `hellocpp.nna`, `helloasm.nna`,
+`badcall.nna`, and `badmem.nna`. The ISO target copies only `kernel.bin` and
+`grub.cfg`; it does not include these application files.
+
 ### Run with QEMU
 
 ```bash
@@ -56,7 +72,9 @@ qemu-system-i386 -cdrom nnos.iso
 make clean
 ```
 
-This removes the generated object files, kernel, ISO, and `iso_root/` directory.
+This removes the kernel object files listed in the Makefile, `kernel.bin`,
+`nnos.iso`, `iso_root/`, and `build/`. It does not remove NNA fixtures under
+`tests/nna/`.
 
 ## MBR disk commands
 
@@ -198,10 +216,24 @@ qemu-img create -f raw test-usb.img 32M
 qemu-system-i386 -usb -cdrom nnos.iso -drive if=none,id=usbdisk,file=test-usb.img,format=raw -device usb-storage,drive=usbdisk -device usb-kbd
 ```
 
+**Warning:** Partition initialization and formatting modify the attached disk.
+Use only a disposable image. `mbrinit` operates on the selected disk and only
+initializes a completely zero-filled sector 0. Formatting erases filesystem
+metadata and makes existing partition contents inaccessible. Never use these
+commands on a disk containing data you need.
+
 The USB disk is listed as drive `16` when it is the first detected mass-storage
-device. For example, initialize and format a disposable image with
-`mbrinit CONFIRM`, `partcreate 16 1 1 16 16 CONFIRM`, and
-`formatdisk 16 1 FAT12 CONFIRM`.
+device. List and select it before initializing its MBR; the following sequence
+creates slot 1 at 1 MiB with a size of 16 MiB and formats it as FAT12:
+
+```text
+disks
+disk 16
+mbrinit CONFIRM
+partlist
+partcreate 1 1 1 16 CONFIRM
+format 1 FAT12 CONFIRM
+```
 
 To test UHCI hubs and hot-plug events, attach devices to a QEMU USB hub and use the
 monitor to add/remove a device while the kernel is waiting for input:
@@ -297,6 +329,172 @@ replaces a file, and `rm FILE` deletes a file. Text is taken from the command
 line, so this is not an interactive full-screen editor. Names are restricted
 to FAT 8.3 characters; the implementation supports FAT12, FAT16, and FAT32
 root directories and subdirectories.
+
+## Native applications
+
+The kernel loads statically linked i386 NNA v1 applications from the mounted
+FAT volume and enters them at Ring 3. Only one application runs synchronously
+at a time; concurrent applications, processes, and multitasking are not
+implemented.
+
+### NNA v1 binary header
+
+The header is exactly 52 bytes, packed without padding, and stored
+little-endian. Integer fields use unsigned 16-bit or 32-bit values as shown.
+Offsets are byte offsets from the beginning of the file.
+
+| Field name | Byte offset | Field size | Data type | Description |
+|---|---:|---:|---|---|
+| `magic` | 0 | 4 | `uint8_t[4]` | ASCII signature `NNA0`. |
+| `version` | 4 | 2 | `uint16_t` | Format version; supported value is 1. |
+| `architecture` | 6 | 2 | `uint16_t` | Target architecture; value 1 denotes i386. |
+| `header_size` | 8 | 4 | `uint32_t` | Header size in bytes; must be 52. |
+| `entry_point` | 12 | 4 | `uint32_t` | Absolute virtual address; must point inside the code range. |
+| `code_file_offset` | 16 | 4 | `uint32_t` | File offset of code; v1 requires 52. |
+| `code_memory_offset` | 20 | 4 | `uint32_t` | Offset of code in the user image; v1 requires 0. |
+| `code_size` | 24 | 4 | `uint32_t` | Code byte count in both file and memory. Must be nonzero. |
+| `data_file_offset` | 28 | 4 | `uint32_t` | File offset of initialized data; must immediately follow code. |
+| `data_memory_offset` | 32 | 4 | `uint32_t` | User-image offset of data; must be page-aligned and follow code. |
+| `data_size` | 36 | 4 | `uint32_t` | Initialized data byte count in file and memory. |
+| `bss_memory_offset` | 40 | 4 | `uint32_t` | User-image offset immediately after initialized data. |
+| `bss_size` | 44 | 4 | `uint32_t` | Zero-initialized BSS byte count. |
+| `required_memory_size` | 48 | 4 | `uint32_t` | Required image size; must equal the end of BSS. |
+
+The file payload is code followed by initialized data; the data payload ends
+at the file end. BSS has no file payload. The loader clears the user pool
+before copying code and initialized data, so BSS starts zeroed. The packager
+accepts only fixed-address ELF32 i386 images with one code load segment and at
+most one data load segment; dynamic linking, load-time relocations, and other
+ELF layouts are unsupported.
+
+### User memory, paging, and exception limits
+
+The user virtual base is `0x40000000`; the static physical user-memory pool is
+1 MiB. It includes a 16 KiB user stack at the top and a 4 KiB unmapped guard
+page immediately below the stack. Code pages are present/user and read-only.
+Data and BSS pages and the stack are present/user and writable.
+
+The application page directory identity-maps physical addresses from zero up
+to the linker-provided `kernel_end`, using supervisor permissions. This
+includes the linked kernel image and its static objects, such as the dedicated
+8 KiB Ring 0 interrupt stack and statically allocated driver/DMA buffers that
+lie inside that image. The VGA text buffer at `0xB8000` is also identity-mapped
+as supervisor read/write. The 1 MiB physical user pool is additionally mapped
+at the user virtual base. Device MMIO outside the mapped kernel-image range is
+not mapped for applications. The kernel uses port I/O for its devices, but
+applications have no hardware-access API.
+
+On a user-to-kernel exception or system call, the TSS supplies the dedicated
+Ring 0 stack. The interrupt stubs call the C handlers there. Paging is enabled
+immediately before application entry. On return, the code restores the saved
+pre-application CR0 value and the saved shell/kernel stack; with the Multiboot
+startup state this leaves paging disabled in the shell. CR0.WP is set while
+paging is active, enforcing read-only page mappings even for supervisor writes;
+the current kernel identity mappings themselves are read/write. Classic i386
+paging has no NX bit in this implementation, so user-writable pages are not
+protected from instruction fetch.
+
+There is no general allocator, demand paging, or simultaneous process
+isolation. `paging_configure_user()` reuses the same pool and clears all 1 MiB
+before each application is loaded. On termination, application bytes remain
+in the pool until a later valid load clears it. File-read, header-validation,
+and paging-layout validation failures occur before the pool is cleared and
+leave its contents unchanged. An exception during execution occurs after the
+pool has been populated, so those bytes remain until the next valid load.
+
+IDT entries are installed for exception vectors 0-31 and syscall vector
+`0x80`. A correctly framed exception received from Ring 3 while an application
+is active is routed to application termination and returns to the shell.
+Kernel-mode exceptions are reported and halt in a `cli`/`hlt` loop; they are
+not recovered. The exception stubs use fixed error-code conventions, and
+handling of newer or processor-specific exception-frame conventions has not
+been verified.
+
+The system call ABI uses `int 0x80`:
+
+| EAX | Call | Arguments | Result |
+|-----|------|-----------|--------|
+| 1 | `write` | EBX = user buffer, ECX = byte count (1-4096) | EAX = 0 or `0xFFFFFFFF` |
+| 2 | `exit` | EBX = application exit code | Returns to the shell |
+
+`write` accepts lengths from 1 through 4096 bytes. It rejects a zero length,
+a length above 4096, a start address below `0x40000000` or at/above the end of
+the 1 MiB user range, and a range whose length exceeds the bytes remaining in
+that range. This subtraction-based end check prevents address wraparound. It
+then checks that every covered page-table entry is present and user-accessible;
+because the syscall reads the buffer, it does not require the page's writable
+bit. Invalid pointers/lengths and unsupported syscall numbers return
+`0xFFFFFFFF` without terminating the application. This validates the current
+page-table mapping, not arbitrary future mapping schemes. The `exit` code in
+EBX is currently ignored.
+
+`apps/include/nnos.h` provides the C/C++ syscall helpers. Applications start
+at `_start`; the C and C++ examples use `apps/crt0.asm`. `make apps` builds
+the examples and manual syscall/memory fault probes, then packages them. The
+ELF files, objects, and NNA files are all under `build/apps/`; the NNA files
+are not automatically copied into a disk image or included in the ISO. Copy
+the desired `.nna` file to a mounted FAT volume using host-side FAT image
+tooling before running it in nnos. `make apps` is independent of `make iso`.
+
+C++ support is freestanding only. The build disables exceptions, RTTI,
+thread-safe local statics, and `__cxa_atexit`; no standard C++ library,
+static-constructor startup, hosted runtime, or other hosted facilities are
+provided. The NASM example uses the same syscall ABI directly. To package
+another supported ELF32 image directly, run:
+
+```bash
+python3 tools/nna_packager.py input.elf output.nna
+```
+
+To run an application, copy one of the generated `.nna` files to a mounted
+FAT12/16/32 volume using host-side FAT image tooling, then select and mount
+the disk in the shell:
+
+```text
+disks
+disk 0
+mount 1
+run HELLO.NNA
+```
+
+The supported executable names follow FAT 8.3 limits. The sample source calls
+`write` with `Hello from nnos!` and then exits; this runtime behavior has not
+been verified.
+
+Generate malformed NNA inputs for manual checks with:
+
+```bash
+python3 tools/create_nna_fixtures.py
+```
+
+This creates `TRUNC.NNA`, `BADMAGIC.NNA`, `BADVERS.NNA`, `BADENTRY.NNA`,
+`BADRANGE.NNA`, and `BADMEM.NNA` under `tests/nna/`. These are generated by
+this separate Python command, not by `make apps`. Copy the fixtures to a
+`TESTS/NNA` directory on the FAT volume and run, for example,
+`run TESTS/NNA/BADVERS.NNA`. The generated `build/apps/badcall.nna` checks
+rejection of an unknown syscall; `build/apps/badmem.nna` attempts to read
+supervisor-only address `0x1000`. Copy them to the volume as `BADCALL.NNA` and
+`BADMEM.NNA` and run each separately. These are manual test inputs, not
+recorded passing tests.
+
+The page-table pool supports kernel images below 256 MiB. The current paging
+setup does not parse the GRUB memory map or discover free physical memory
+dynamically. Its low-memory identity map is limited to the linker-defined
+kernel end; physical memory and MMIO beyond that range are not explicitly
+mapped. These are fixed-memory prototype limits; advanced memory management
+remains out of scope.
+
+Application support status:
+
+| Status | Result |
+|---|---|
+| Present in source code | Yes; CPU, paging, syscall, loader, packager, and sample sources are present. |
+| Statically inspected for this documentation | Yes; the claims above were checked against the source and build scripts. |
+| Built successfully | Not verified. |
+| Tested in an emulator | Not verified. |
+| Tested on real hardware | Not verified. |
+
+No application test result is claimed.
 
 All commands that modify the MBR require the literal `CONFIRM` token. Partition
 changes update only the four partition entries and preserve the existing

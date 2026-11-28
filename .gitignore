@@ -1,4 +1,5 @@
 iso_root/
+build/
 *.o
 *.elf
 *.iso
