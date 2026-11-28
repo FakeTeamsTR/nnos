@@ -1,5 +1,6 @@
 iso_root/
 build/
+.vscode/
 *.o
 *.elf
 *.iso
