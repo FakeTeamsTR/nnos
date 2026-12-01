@@ -1,4 +1,3 @@
-
 #include "types.h"
 #include "input.h"
 #include "disk.h"
@@ -8,6 +7,7 @@
 #include "cpu.h"
 #include "paging.h"
 #include "nna.h"
+#include "memory.h"
 
 extern void print(const char* str);
 extern char input_api(void);
@@ -1768,7 +1768,7 @@ static void execute_command(char* input, int length)
     }
     else if (strings_equal(input, "ver"))
     {
-        print("\nnnos Kernel v0.0.4");
+        print("\nnnos Kernel v0.0.5");
     }
     else if (strings_equal(input, "help"))
     {
@@ -1905,22 +1905,32 @@ static void execute_command(char* input, int length)
     }
 }
 
-void init_c(void)
+void init_c(uint32_t multiboot_magic, uint32_t multiboot_info)
 {
     char input[INPUT_SIZE];
     int length = 0;
+    uint32_t available_kb =
+        memory_available_kb(multiboot_magic, multiboot_info);
 
     cpu_initialize();
+    if (available_kb != 0 && available_kb < 4096u)
+    {
+        cls();
+        print("nnos requires at least 4 MB RAM.\n");
+        for (;;)
+            __asm__ volatile ("cli; hlt");
+    }
     if (!paging_initialize())
     {
         print("Paging initialization failed; applications are unavailable.\n");
     }
+    memory_initialize();
     input[0] = '\0';
 
     disable_cursor();
     cls();
 
-    print("nnos Kernel v0.0.4\n");
+    print("nnos Kernel v0.0.5\n");
     current_directory[0] = '\0';
     print("nnos:/> ");
 

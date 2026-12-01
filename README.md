@@ -9,8 +9,10 @@ A small x86 operating system written in C and Assembly.
   and xHCI
 - UHCI and OHCI USB mass-storage devices using Bulk-Only Transport
 - Basic shell
+- Minimum 8 MiB RAM requirement with Multiboot memory reporting
 - i386 Ring 3 native applications with supervisor/user paging
 - NNA v1 executables and `int 0x80` write/exit system calls
+- Kernel heap with allocation, reallocation, clearing, freeing, and statistics
 - Legacy ATA PIO and AHCI SATA disk access
 - ATA/AHCI LBA48 sector commands
 - MBR partition table inspection and editing
@@ -155,8 +157,9 @@ fixed OHCI/EHCI/xHCI ranges separately.
 
 The drivers use statically allocated, identity-mapped DMA structures and
 32-bit MMIO/DMA addresses below 4 GiB; controllers whose memory BAR lies above
-that range are skipped. xHCI scratchpad support is limited to 64 4-KiB
-buffers. Hardware/QEMU validation has not been performed for the OHCI,
+that range are skipped. xHCI currently uses one controller slot and is limited
+to 16 4-KiB scratchpad buffers, reducing the low-memory static footprint.
+Hardware/QEMU validation has not been performed for the OHCI,
 EHCI, or xHCI device-transfer paths; the controllers have only received
 editor diagnostics and static inspection.
 AHCI DMA buffers rely on the same current kernel memory-layout limits.
@@ -394,8 +397,9 @@ the current kernel identity mappings themselves are read/write. Classic i386
 paging has no NX bit in this implementation, so user-writable pages are not
 protected from instruction fetch.
 
-There is no general allocator, demand paging, or simultaneous process
-isolation. `paging_configure_user()` reuses the same pool and clears all 1 MiB
+The kernel heap is a 256 KiB first-fit allocator and does not provide demand
+paging or physical-page allocation. There is no simultaneous process isolation.
+`paging_configure_user()` reuses the same static user pool and clears all 1 MiB
 before each application is loaded. On termination, application bytes remain
 in the pool until a later valid load clears it. File-read, header-validation,
 and paging-layout validation failures occur before the pool is cleared and
@@ -481,8 +485,11 @@ The page-table pool supports kernel images below 256 MiB. The current paging
 setup does not parse the GRUB memory map or discover free physical memory
 dynamically. Its low-memory identity map is limited to the linker-defined
 kernel end; physical memory and MMIO beyond that range are not explicitly
-mapped. These are fixed-memory prototype limits; advanced memory management
-remains out of scope.
+mapped. The kernel requires at least 8 MiB of RAM and includes a 256 KiB
+first-fit heap for kernel objects, with
+`kmalloc`, `kcalloc`, `krealloc`, `kfree`, and heap statistics available from
+`memory.h`. This heap does not yet provide dynamic user allocations or physical
+page allocation based on the GRUB memory map.
 
 Application support status:
 

@@ -2,8 +2,8 @@
 #include "ahci.h"
 #include "usb_pci.h"
 
-#define XHCI_MAX_CONTROLLERS 2
-#define XHCI_MAX_SCRATCHPADS 64
+#define XHCI_MAX_CONTROLLERS 1
+#define XHCI_MAX_SCRATCHPADS 16
 #define XHCI_RING_SIZE       256
 #define XHCI_TRANSFER_RING_SIZE 16
 #define XHCI_USBCMD          0x00

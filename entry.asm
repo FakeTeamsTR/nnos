@@ -10,7 +10,7 @@ section .text
 bits 32
 
 global start
-extern ASMTOC
+extern init_c
 
 start:
     cli
@@ -18,7 +18,10 @@ start:
     mov esp, stack_top
     mov ebp, esp
     mov edi, 0xB8000
-    call ASMTOC
+    push ebx
+    push eax
+    call init_c
+    add esp, 8
 
 hang:
     cli
