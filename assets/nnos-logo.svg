@@ -1,0 +1,27 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+	<circle
+		cx="120"
+		cy="120"
+		r="108"
+		fill="white"
+		stroke="black"
+		stroke-width="3.5"/>
+
+	<text
+		x="120"
+		y="119"
+		text-anchor="middle"
+		dominant-baseline="middle"
+		font-family="Arial, sans-serif"
+		font-size="55"
+		fill="black">n²os</text>
+
+	<text
+		x="120"
+		y="151"
+		text-anchor="middle"
+		font-family="Arial, sans-serif"
+		font-size="13"
+		fill="black">v0.0.5</text>
+</svg>
