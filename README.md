@@ -184,3 +184,8 @@ vary across hardware and emulators. Boot and disk behavior should be validated
 in the intended environment before relying on it. There is no general
 automated test target in the Makefile; building the kernel and sample
 applications does not by itself verify runtime behavior.
+
+## License
+
+This project is licensed under the GNU General Public License v3.0.
+See the [LICENSE](LICENSE) file for details.
