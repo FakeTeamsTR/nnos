@@ -5,6 +5,8 @@ Assembly. It boots as a Multiboot kernel through GRUB and provides a
 command-line shell, disk and FAT filesystem tools, and an experimental
 user-application format.
 
+This repository is at nnos v0.0.6.
+
 The project is intended for learning and development. Hardware support and
 some newer kernel features have not been comprehensively tested, so use an
 emulator and disposable disk images while experimenting.
@@ -21,6 +23,9 @@ emulator and disposable disk images while experimenting.
   formatting and filesystem access.
 - USB UHCI, OHCI, EHCI, and xHCI controller code; USB keyboard input is also
   supported.
+- Basic Ethernet networking for Intel E1000-family controllers, including
+  PCI detection, RX/TX descriptor handling, Ethernet II, ARP, IPv4, ICMP
+  echo, UDP, and DHCP client configuration.
 - Experimental i386 NNA applications with Ring 3 execution and `int 0x80`
   system calls.
 - C, C++, and NASM application examples, plus an ELF32-to-NNA packaging tool.
@@ -90,6 +95,17 @@ With QEMU installed, boot the ISO using:
 qemu-system-i386 -m 64M -cdrom nnos.iso
 ```
 
+To test the basic network stack with QEMU's user-mode network and an emulated
+Intel E1000 controller:
+
+```sh
+qemu-system-i386 -m 64M -cdrom nnos.iso \
+  -netdev user,id=net0 -device e1000,netdev=net0
+```
+
+At the shell, `net` displays the interface MAC and configured IPv4 address,
+`dhcp` requests an address, and `ping IP` sends an ICMP echo request.
+
 To experiment with disk commands, create and attach a disposable raw disk
 image. For example:
 
@@ -102,6 +118,11 @@ At the `nnos:/>` prompt, enter `help` to display the available commands.
 `disks` lists detected devices, and `disk DRIVE` selects the disk used by
 commands that operate on the selected disk.
 
+The basic DHCP client is started automatically when an Intel E1000 controller
+is found. `dhcp` retries DHCP Discover/Request exchanges and `net` displays
+the DHCP state, IPv4 address, subnet mask, gateway, and DNS server. DHCP
+failure does not stop the kernel or remove other shell and storage features.
+
 ## Shell commands
 
 The built-in `help` command is the authoritative list. The main commands are:
@@ -109,6 +130,7 @@ The built-in `help` command is the authoritative list. The main commands are:
 | Command | Purpose |
 | --- | --- |
 | `help`, `ver`, `cls` / `clear`, `echo TEXT` | Help, version, screen clearing, and text output |
+| `net`, `dhcp`, `ping IP` | Display network state, configure DHCP, and send ICMP echo |
 | `disks`, `disk DRIVE` | List disks and select a disk |
 | `mbr`, `partlist` | Inspect the selected disk's MBR and partitions |
 | `mbrinit CONFIRM` | Initialize sector 0 only when that sector is entirely zero |
@@ -171,6 +193,7 @@ test suite.
 - `disk.*`, `ahci.*`, `mbr.*`, `fat12.*`, `vfs.*`: storage, partitioning, and
   filesystem code
 - `usb_*.c` and `usb_*.h`: USB host-controller and storage support
+- `e1000.*`, `network.*`: Intel E1000 and basic Ethernet/IPv4 networking support
 - `apps/`: sample applications, application linker script, and NNA syscall
   header
 - `tools/`: NNA packaging and test-fixture scripts
@@ -184,6 +207,11 @@ vary across hardware and emulators. Boot and disk behavior should be validated
 in the intended environment before relying on it. There is no general
 automated test target in the Makefile; building the kernel and sample
 applications does not by itself verify runtime behavior.
+
+The v0.0.6 network stack is a basic implementation for Intel E1000-family
+controllers. It supports frame receive/transmit, ARP, IPv4, ICMP echo, UDP,
+and DHCP configuration; it does not provide a general TCP implementation,
+routing configuration commands, or a complete socket API.
 
 ## License
 

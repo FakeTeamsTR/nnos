@@ -8,6 +8,7 @@
 #include "paging.h"
 #include "nna.h"
 #include "memory.h"
+#include "network.h"
 
 extern void print(const char* str);
 extern char input_api(void);
@@ -1728,6 +1729,7 @@ static void command_help(void)
 {
     print("\nCommands:");
     print("\nhelp / cls / clear / ver / echo TEXT");
+    print("\nnet / dhcp / ping IP");
     print("\nshutdown / clhis");
     print("\ndisks / disk DRIVE / mbr / partlist");
     print("\nmbrinit CONFIRM / mbrwritetest CONFIRM");
@@ -1744,6 +1746,113 @@ static void command_help(void)
     print("\nFAT12/16/32 volumes; filenames use FAT 8.3 format.");
     print("\nDisk changes require CONFIRM.");
     print("\ndiskzero DRIVE CONFIRM erases the entire disk.");
+}
+
+static void command_net(void)
+{
+    uint8_t mac[6];
+    uint8_t ip[4];
+    uint8_t mask[4];
+    uint8_t gateway[4];
+    uint8_t dns[4];
+
+    if (!network_available())
+    {
+        print("\nNetwork interface unavailable.");
+        return;
+    }
+    network_get_mac(mac);
+    network_get_ip(ip);
+    network_get_subnet_mask(mask);
+    network_get_gateway(gateway);
+    network_get_dns(dns);
+    print("\nInterface: Intel E1000");
+    print("\nMAC: ");
+    print_hex8(mac[0]); print_char(':');
+    print_hex8(mac[1]); print_char(':');
+    print_hex8(mac[2]); print_char(':');
+    print_hex8(mac[3]); print_char(':');
+    print_hex8(mac[4]); print_char(':');
+    print_hex8(mac[5]);
+    print("\nIPv4: ");
+    print_dec32(ip[0]); print_char('.');
+    print_dec32(ip[1]); print_char('.');
+    print_dec32(ip[2]); print_char('.');
+    print_dec32(ip[3]);
+    print("\nDHCP: ");
+    print(network_dhcp_status());
+    print("\nSubnet: ");
+    print_dec32(mask[0]); print_char('.');
+    print_dec32(mask[1]); print_char('.');
+    print_dec32(mask[2]); print_char('.');
+    print_dec32(mask[3]);
+    print("\nGateway: ");
+    print_dec32(gateway[0]); print_char('.');
+    print_dec32(gateway[1]); print_char('.');
+    print_dec32(gateway[2]); print_char('.');
+    print_dec32(gateway[3]);
+    print("\nDNS: ");
+    print_dec32(dns[0]); print_char('.');
+    print_dec32(dns[1]); print_char('.');
+    print_dec32(dns[2]); print_char('.');
+    print_dec32(dns[3]);
+}
+
+static void command_dhcp(void)
+{
+    uint8_t ip[4];
+
+    print("\nRequesting IPv4 configuration via DHCP...");
+    if (!network_dhcp_configure())
+    {
+        print("\nDHCP configuration failed.");
+        return;
+    }
+    network_get_ip(ip);
+    print("\nDHCP IP: ");
+    print_dec32(ip[0]); print_char('.');
+    print_dec32(ip[1]); print_char('.');
+    print_dec32(ip[2]); print_char('.');
+    print_dec32(ip[3]);
+}
+
+static void command_ping(const char* args)
+{
+    uint8_t ip[4];
+    const char* p = args;
+    uint32_t octet;
+    uint32_t i;
+
+    skip_spaces(&p);
+    for (i = 0; i < 4; i++)
+    {
+        octet = 0;
+        if (*p < '0' || *p > '9')
+            goto usage;
+        while (*p >= '0' && *p <= '9')
+        {
+            octet = octet * 10u + (uint32_t)(*p - '0');
+            if (octet > 255u)
+                goto usage;
+            p++;
+        }
+        ip[i] = (uint8_t)octet;
+        if (i < 3)
+        {
+            if (*p != '.')
+                goto usage;
+            p++;
+        }
+    }
+    skip_spaces(&p);
+    if (*p != '\0')
+        goto usage;
+    print(network_ping(ip) ? "\nPing reply received." :
+                             "\nPing timed out.");
+    return;
+
+usage:
+    print("\nUsage: ping IP");
 }
 
 static void execute_command(char* input, int length)
@@ -1768,7 +1877,19 @@ static void execute_command(char* input, int length)
     }
     else if (strings_equal(input, "ver"))
     {
-        print("\nnnos Kernel v0.0.5");
+        print("\nnnos Kernel v0.0.6");
+    }
+    else if (strings_equal(input, "net"))
+    {
+        command_net();
+    }
+    else if (strings_equal(input, "dhcp"))
+    {
+        command_dhcp();
+    }
+    else if (starts_command(input, "ping"))
+    {
+        command_ping(input + 4);
     }
     else if (strings_equal(input, "help"))
     {
@@ -1925,12 +2046,13 @@ void init_c(uint32_t multiboot_magic, uint32_t multiboot_info)
         print("Paging initialization failed; applications are unavailable.\n");
     }
     memory_initialize();
+    network_initialize();
     input[0] = '\0';
 
     disable_cursor();
     cls();
 
-    print("nnos Kernel v0.0.5\n");
+    print("nnos Kernel v0.0.6\n");
     current_directory[0] = '\0';
     print("nnos:/> ");
 

@@ -26,6 +26,7 @@ extern volatile uint32_t cpu_user_active;
 
 void cpu_initialize(void);
 void cpu_prepare_user(void);
+void cpu_enable_irq(uint8_t line);
 int cpu_exception_handler(CpuInterruptFrame* frame);
 void user_enter(uint32_t entry_point, uint32_t user_stack);
 

@@ -2,6 +2,7 @@
 #include "input.h"
 #include "usb_uhci.h"
 #include "usb_hcd.h"
+#include "network.h"
 
 #define PS2_DATA   0x60
 #define PS2_STATUS 0x64
@@ -29,6 +30,7 @@ char input_api(void)
     {
         char usb_key;
 
+        network_poll();
         usb_hcd_poll();
         if (usb_hcd_keyboard_poll(&usb_key))
             return usb_key;

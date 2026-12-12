@@ -4,6 +4,22 @@ global cpu_load_gdt
 global user_enter
 global isr128
 global user_exit_resume
+global isr32
+global isr33
+global isr34
+global isr35
+global isr36
+global isr37
+global isr38
+global isr39
+global isr40
+global isr41
+global isr42
+global isr43
+global isr44
+global isr45
+global isr46
+global isr47
 
 extern syscall_dispatch
 extern cpu_exception_handler
@@ -13,15 +29,6 @@ extern user_saved_esp
 cpu_load_gdt:
     mov eax, [esp + 4]
     lgdt [eax]
-    jmp 0x08:.reload_segments
-
-.reload_segments:
-    mov ax, 0x10
-    mov ds, ax
-    mov es, ax
-    mov fs, ax
-    mov gs, ax
-    mov ss, ax
     ret
 
 user_enter:
@@ -93,6 +100,30 @@ ISR_NOERR 28
 ISR_NOERR 29
 ISR_NOERR 30
 ISR_NOERR 31
+
+%macro ISR_IRQ 1
+isr%1:
+    push dword 0
+    push dword %1
+    jmp exception_common
+%endmacro
+
+ISR_IRQ 32
+ISR_IRQ 33
+ISR_IRQ 34
+ISR_IRQ 35
+ISR_IRQ 36
+ISR_IRQ 37
+ISR_IRQ 38
+ISR_IRQ 39
+ISR_IRQ 40
+ISR_IRQ 41
+ISR_IRQ 42
+ISR_IRQ 43
+ISR_IRQ 44
+ISR_IRQ 45
+ISR_IRQ 46
+ISR_IRQ 47
 
 exception_common:
     cld

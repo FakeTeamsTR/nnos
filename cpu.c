@@ -35,6 +35,23 @@ extern void isr29(void);
 extern void isr30(void);
 extern void isr31(void);
 extern void isr128(void);
+extern void isr32(void);
+extern void isr33(void);
+extern void isr34(void);
+extern void isr35(void);
+extern void isr36(void);
+extern void isr37(void);
+extern void isr38(void);
+extern void isr39(void);
+extern void isr40(void);
+extern void isr41(void);
+extern void isr42(void);
+extern void isr43(void);
+extern void isr44(void);
+extern void isr45(void);
+extern void isr46(void);
+extern void isr47(void);
+extern void e1000_poll(void);
 
 extern void print(const char* text);
 extern void print_hex32(uint32_t value);
@@ -108,6 +125,41 @@ static IdtEntry idt[IDT_ENTRY_COUNT];
 static Tss32 tss;
 static uint8_t ring0_stack[8192] __attribute__((aligned(16)));
 volatile uint32_t cpu_user_active;
+
+static void outb(uint16_t port, uint8_t value)
+{
+    __asm__ volatile ("outb %0, %1" : : "a"(value),
+                      "Nd"(port) : "memory");
+}
+
+static uint8_t inb(uint16_t port)
+{
+    uint8_t value;
+    __asm__ volatile ("inb %1, %0" : "=a"(value) :
+                      "Nd"(port) : "memory");
+    return value;
+}
+
+void cpu_enable_irq(uint8_t line)
+{
+    uint16_t port;
+    uint8_t mask;
+
+    if (line < 8)
+    {
+        port = 0x21;
+        mask = inb(port);
+        outb(port, (uint8_t)(mask & ~(1u << line)));
+    }
+    else if (line < 16)
+    {
+        port = 0xA1;
+        mask = inb(port);
+        outb(port, (uint8_t)(mask & ~(1u << (line - 8u))));
+        mask = inb(0x21);
+        outb(0x21, (uint8_t)(mask & ~(1u << 2)));
+    }
+}
 
 static void set_gdt_entry(
     uint32_t index,
@@ -185,8 +237,6 @@ void cpu_initialize(void)
     gdt_pointer.base = (uint32_t)gdt;
     cpu_load_gdt(&gdt_pointer);
 
-    __asm__ volatile ("ltr %%ax" : : "a"((uint16_t)TSS_SELECTOR));
-
     for (i = 0; i < IDT_ENTRY_COUNT; i++)
     {
         idt[i].offset_low = 0;
@@ -198,6 +248,34 @@ void cpu_initialize(void)
 
     for (i = 0; i < 32; i++)
         set_idt_entry(i, exception_handlers[i], 0x8E);
+
+    set_idt_entry(32, isr32, 0x8E);
+    set_idt_entry(33, isr33, 0x8E);
+    set_idt_entry(34, isr34, 0x8E);
+    set_idt_entry(35, isr35, 0x8E);
+    set_idt_entry(36, isr36, 0x8E);
+    set_idt_entry(37, isr37, 0x8E);
+    set_idt_entry(38, isr38, 0x8E);
+    set_idt_entry(39, isr39, 0x8E);
+    set_idt_entry(40, isr40, 0x8E);
+    set_idt_entry(41, isr41, 0x8E);
+    set_idt_entry(42, isr42, 0x8E);
+    set_idt_entry(43, isr43, 0x8E);
+    set_idt_entry(44, isr44, 0x8E);
+    set_idt_entry(45, isr45, 0x8E);
+    set_idt_entry(46, isr46, 0x8E);
+    set_idt_entry(47, isr47, 0x8E);
+
+    outb(0x20, 0x11);
+    outb(0x21, 0x20);
+    outb(0x21, 0x04);
+    outb(0x21, 0x01);
+    outb(0xA0, 0x11);
+    outb(0xA1, 0x28);
+    outb(0xA1, 0x02);
+    outb(0xA1, 0x01);
+    outb(0x21, 0xFF);
+    outb(0xA1, 0xFF);
 
     set_idt_entry(128, isr128, 0xEE);
     idt_pointer.limit = sizeof(idt) - 1;
@@ -213,6 +291,14 @@ void cpu_prepare_user(void)
 
 int cpu_exception_handler(CpuInterruptFrame* frame)
 {
+    if (frame->vector >= 32 && frame->vector < 48)
+    {
+        e1000_poll();
+        if (frame->vector >= 40)
+            outb(0xA0, 0x20);
+        outb(0x20, 0x20);
+        return 0;
+    }
     if ((frame->cs & 3) == 3 && cpu_user_active)
     {
         if (frame->vector == 14)
